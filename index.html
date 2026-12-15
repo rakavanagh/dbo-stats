@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#08170e">
+<title>DBO Live Stats</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#0b1d12;--head:#08170e;--panel:#14301f;--panel2:#1b3b27;--fg:#edf3e6;--dim:#9fb3a3;--gold:#efb21e;--line:#2a4a35;--green:#4ade80;--reb:#2f6fdb;--ast:#8b5cf6;--stl:#e0532d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.3 system-ui,-apple-system,"Roboto",sans-serif;overscroll-behavior:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:0;background:none;touch-action:manipulation;-webkit-touch-callout:none;cursor:pointer;user-select:none;-webkit-user-select:none}
+.screen{display:none;position:fixed;left:0;right:0;top:0;height:var(--appH,100%);overflow:hidden;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.screen .scroll{min-height:0}
+.screen.on{display:flex}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--head);border-bottom:1px solid var(--line);min-height:56px}
+.bar h1{font-size:20px;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ghost{padding:10px 12px;border-radius:10px;background:var(--panel);font-weight:600}
+.gold{background:var(--gold);color:#1c1500;font-weight:700;padding:12px 16px;border-radius:12px}
+.scroll{flex:1;overflow:auto;padding:12px}
+.muted{color:var(--dim);font-size:14px}
+
+/* the game screen: bench across the top, the five on the court below */
+.lbar{display:flex;align-items:center;gap:6px;padding:6px;background:var(--head);border-bottom:1px solid var(--line)}
+.lbar .score{font-size:28px;font-weight:900;color:var(--gold);padding:0 8px;font-variant-numeric:tabular-nums}
+.lbar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.lbar button{padding:8px 12px;border-radius:9px;background:var(--panel);font-weight:700;font-size:14px}
+.lbar button.warn{background:var(--gold);color:#1c1500}
+.bench{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:5px;padding:6px;background:var(--head)}
+.bn{border-radius:9px;background:var(--panel);border:2px solid var(--line);padding:6px 4px;line-height:1.1;min-height:46px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.bn b{font-size:15px;max-width:100%;overflow:hidden;text-align:center;overflow-wrap:normal}
+.bn small{font-size:15px;font-weight:700;color:var(--dim)}
+.bn.hot{border:3px dotted var(--gold);padding:5px 3px}
+.bn.picked{background:#fff3c4;border-color:#fff;color:#1c1500}
+.court{flex:1;display:flex;gap:5px;padding:6px;min-height:0}
+.pl{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.pl .who{flex:0 0 22%;border-radius:10px;background:var(--panel2);border:2px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 2px;line-height:1.05;overflow:hidden}
+.pl .who small{font-size:clamp(17px,5vw,26px);color:var(--dim);font-weight:800}
+.pl .who b{font-size:clamp(14px,4.4vw,34px);font-weight:800;max-width:100%;overflow:hidden;text-align:center;overflow-wrap:normal}
+.pl .who.sel{background:var(--gold);border-color:#fff;color:#1c1500}
+.bn.starter,.pl .who.starter{border:3px solid var(--green)}
+.bn.starter{padding:5px 3px}
+.bn.hot.starter{outline:3px dotted var(--gold);outline-offset:-8px}
+.pl .who.sel small{color:#3a2c00}
+.pl .pair{flex:0 0 42%;display:flex;flex-direction:column;gap:5px}
+.st{flex:1;min-width:0;min-height:0;padding:0;border-radius:10px;color:#fff;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1}
+.st span{font-size:clamp(13px,3.6vw,22px)}
+.st i{font-style:normal;font-size:clamp(18px,5vw,34px)}
+.st.reb{flex:1;background:var(--reb)}.st.reb span{font-size:clamp(18px,5.5vw,36px)}.st.reb i{font-size:clamp(22px,7vw,48px)}
+.st.ast{background:var(--ast)}.st.stl{background:var(--stl)}
+.st.pts{background:#0f8a6a;touch-action:none}
+#balls{position:fixed;inset:0;z-index:15;pointer-events:none;background:rgba(0,0,0,.35)}
+.ball{position:fixed;width:calc(var(--R)*2);height:calc(var(--R)*2);margin:calc(var(--R)*-1) 0 0 calc(var(--R)*-1);border-radius:50%;
+ background:radial-gradient(circle at 35% 30%,#ffb067,#e8701e 55%,#a9480c);border:3px solid #2b1404;box-shadow:0 6px 18px rgba(0,0,0,.5);
+ display:flex;align-items:center;justify-content:center;overflow:hidden;transition:transform .08s}
+.ball::before,.ball::after{content:"";position:absolute;inset:0;pointer-events:none}
+.ball::before{background:linear-gradient(90deg,transparent calc(50% - 1.5px),#2b1404 calc(50% - 1.5px),#2b1404 calc(50% + 1.5px),transparent calc(50% + 1.5px)),linear-gradient(0deg,transparent calc(50% - 1.5px),#2b1404 calc(50% - 1.5px),#2b1404 calc(50% + 1.5px),transparent calc(50% + 1.5px))}
+.ball::after{border-radius:50%;border:3px solid #2b1404;inset:-40% 55% -40% -40%;box-shadow:calc(var(--R)*2.3) 0 0 -3px transparent}
+.ball b{position:relative;z-index:1;color:#fff;font-size:calc(var(--R)*.8);font-weight:900;text-shadow:0 2px 0 #2b1404,0 0 8px #2b1404}
+.ball.on{transform:scale(1.18);border-color:#fff;box-shadow:0 0 0 6px var(--gold),0 6px 18px rgba(0,0,0,.5)}
+.pair .st{flex-direction:row;gap:6px}
+.st:active,.bn:active,.pl .who:active{filter:brightness(1.3);transform:scale(.97)}
+.totbtn{margin:0 6px 6px;flex:0 0 54px;border-radius:10px;background:var(--gold);color:#1c1500;font-weight:800;font-size:18px;letter-spacing:.06em}
+.totbtn:active{filter:brightness(1.15);transform:scale(.99)}
+.pl.empty{border:2px dashed var(--line);border-radius:10px;align-items:center;justify-content:center;color:var(--dim);font-size:13px;text-align:center;padding:6px}
+
+/* lists, cards, forms */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.card h3{margin:0 0 4px;font-size:17px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row button{padding:10px 14px;border-radius:10px;background:var(--panel2);font-weight:600}
+.row button.danger{color:#ffb4a2}
+label{display:block;margin:12px 0 4px;font-weight:600}
+input,select,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#0f2618}
+textarea{min-height:240px;font-family:ui-monospace,Menlo,monospace;font-size:15px}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;padding:12px;border-radius:10px;background:var(--panel2);font-weight:700}
+.seg button.on{background:var(--gold);color:#1c1500}
+table{border-collapse:collapse;width:100%;font-size:17px}
+th,td{padding:10px 8px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+thead th{color:var(--dim);font-weight:600;font-size:14px}
+td.z{color:#5d7465}
+td sup,th sup{font-size:.6em;margin-left:1px;vertical-align:super;line-height:0}
+td sup.nostar,th sup.nostar{visibility:hidden}
+td.first{color:var(--green);font-weight:800}
+td.second{color:var(--gold);font-weight:800}
+.box{background:var(--head);border:1px solid var(--line);border-radius:14px;padding:14px 12px 6px}
+.box h2{margin:0;font-size:20px;flex:1;min-width:0}
+.bhead{display:flex;align-items:center;gap:10px}
+.bscore{font-size:34px;font-weight:900;color:var(--gold);line-height:1;font-variant-numeric:tabular-nums}.box .sub{color:var(--dim);font-size:13px;margin:2px 0 8px}
+.box table{font-size:18px}.box th,.box td{padding:7px 6px}
+tr.lastst td{border-bottom:2px solid var(--green)}
+tr.tot td{font-weight:800;border-top:2px solid var(--line)}
+.logo{width:34px;height:34px;border-radius:8px;flex:0 0 auto}
+.card.game{cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:transform .08s}
+.card.game:active{transform:scale(.985);filter:brightness(1.15)}
+.card.game .meta{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.card.game .pts{color:var(--gold);font-weight:800}
+.split{display:flex;gap:8px;margin-top:6px}
+.split button{flex:1;padding:14px;border-radius:12px;font-size:17px;font-weight:700}
+.green{background:#22a35a;color:#fff}
+.ghost2{background:var(--panel2)}
+.modal{position:fixed;inset:0;z-index:18;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
+.modal[hidden]{display:none}
+.sheet{background:var(--panel);border:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom));width:100%;max-width:560px;max-height:92%;overflow:auto}
+.sheet h2{margin:0 0 4px;font-size:20px}
+.mrow{display:flex;gap:8px;margin-top:16px}.mrow button{flex:1;padding:14px;font-size:17px}
+.wholist{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin-top:10px}
+.wholist button{border-radius:10px;background:var(--panel2);border:2px solid var(--line);padding:8px 4px;line-height:1.15;display:flex;flex-direction:column;align-items:center}
+.wholist button b{font-size:16px}.wholist button small{font-size:13px;color:var(--dim)}
+.wholist button.out{opacity:.45;border-style:dashed}.wholist button.out b{text-decoration:line-through}
+.wholist button.oncourt{border-color:var(--gold)}
+.trash{width:100%;margin-top:12px;padding:14px;border-radius:12px;background:#c0392b;color:#fff;font-weight:800;font-size:17px}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#f3f6ef;color:#0b1d12;padding:10px 16px;border-radius:12px;font-weight:700;opacity:0;transition:opacity .15s;pointer-events:none;z-index:20;max-width:92vw;text-align:center}
+#toast.on{opacity:1}
+</style>
+</head>
+<body>
+
+<!-- Games -->
+<section id="home" class="screen on">
+ <div class="bar"><img src="icon.svg" alt="" class="logo"><h1>DBO Live Stats <small id="verH" class="muted" style="font-weight:600"></small></h1><button id="installBtn" class="ghost" hidden>⬇️ Install</button><button id="rosterBtn" class="ghost">👥 Teams</button></div>
+ <div class="scroll">
+  <button id="newBtn" class="gold" style="width:100%;font-size:18px;margin-bottom:12px">➕ New game</button>
+  <div id="games"></div>
+  <div class="split"><button id="backupBtn" class="green">💾 Backup</button><button id="importBtn" class="ghost2">📥 Import</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
+  <p class="muted">👆 Tap a game to open it. ✋ Tap and hold a game to edit or delete it.</p>
+  <p class="muted" id="ver"></p>
+  <p class="muted">📱 Everything stays on this phone. Back up after each game.</p>
+ </div>
+</section>
+
+<!-- New game -->
+<section id="newg" class="screen">
+ <div class="bar"><button class="ghost" data-go="home">‹</button><h1>➕ New game</h1></div>
+ <div class="scroll">
+  <label for="gDate">📅 Date</label><input id="gDate" type="date">
+  <label for="gOpp">🆚 Opponent</label><input id="gOpp" placeholder="Opponent name" autocomplete="off">
+  <label>📍 Site</label><div class="seg" id="gSite"><button data-v="home" class="on">Home</button><button data-v="away">Away</button><button data-v="neutral">Neutral</button></div>
+  <label>🏷️ Type</label><div class="seg" id="gType"><button data-v="regular" class="on">Regular Season</button><button data-v="playoff">Playoff</button><button data-v="scrimmage">Scrimmage</button></div>
+  <label for="gTeam">👥 Team</label><select id="gTeam"></select>
+  <button id="createBtn" class="gold" style="width:100%;margin-top:20px;font-size:18px">▶️ Start tracking</button>
+ </div>
+</section>
+
+<!-- Teams -->
+<section id="teams" class="screen">
+ <div class="bar"><button class="ghost" data-go="home">‹</button><h1>👥 Teams</h1></div>
+ <div class="scroll">
+  <div id="teamList"></div>
+  <label for="tNew">New team</label>
+  <div style="display:flex;gap:8px"><input id="tNew" placeholder="e.g. JV" autocomplete="off" maxlength="30"><button id="tAdd" class="gold">➕ Add</button></div>
+  <p class="muted">Each team has its own roster. Pick the team when you start a game. Teams and rosters stay on this phone only.</p>
+ </div>
+</section>
+
+<!-- Roster (one team) -->
+<section id="roster" class="screen">
+ <div class="bar"><button class="ghost" data-go="teams">‹</button><h1 id="rosterTitle">Roster</h1><button id="rosterSave" class="gold">💾 Save</button></div>
+ <div class="scroll">
+  <p class="muted">One player per line: jersey number, then a name if you like (e.g. <code>23 Sam</code>). The list stays on this phone only.</p>
+  <textarea id="rosterText" spellcheck="false" autocapitalize="words"></textarea>
+  <div class="row"><button id="rosterImport">📥 Import Studio roster file…</button><input id="rosterFile" type="file" accept=".json,application/json" hidden></div>
+  <p class="muted">The import reads Studio's <code>roster.json</code> and keeps this team's players (by team name) who have a jersey number.</p>
+  <div class="row"><button id="teamRename">✏️ Rename team</button><button id="teamDel" class="danger">🗑️ Delete team</button></div>
+ </div>
+</section>
+
+<!-- Game: one screen -->
+<section id="live" class="screen">
+ <div class="lbar"><button data-go="home">‹ Games</button><b id="liveOpp"></b><span id="liveScore" class="score" title="Our points"></span><button id="cancelSel" hidden>✖️ Cancel</button><button id="whoBtn" title="Who's playing">👥</button><button id="undoBtn">↩️ Undo</button></div>
+ <div id="bench" class="bench"></div>
+ <div id="court" class="court"></div>
+ <button id="totBtn" class="totbtn">📊 TOTAL STATS</button>
+</section>
+
+<!-- One game's stats -->
+<section id="gstats" class="screen">
+ <div class="bar"><button class="ghost" id="gsBack">‹</button><h1 id="gsTitle">📊 Total stats</h1></div>
+ <div class="scroll"><div id="gsCard" class="box"></div>
+  <div class="row"><button id="gsCopy">📋 Copy as text</button></div></div>
+</section>
+
+<!-- Edit a game (tap and hold its card) -->
+<div id="editg" class="modal" hidden><div class="sheet">
+ <h2>✏️ Edit game</h2>
+ <label for="eDate">📅 Date</label><input id="eDate" type="date">
+ <label for="eOpp">🆚 Opponent</label><input id="eOpp" autocomplete="off">
+ <label>📍 Site</label><div class="seg" id="eSite"><button data-v="home">Home</button><button data-v="away">Away</button><button data-v="neutral">Neutral</button></div>
+ <label>🏷️ Type</label><div class="seg" id="eType"><button data-v="regular">Regular Season</button><button data-v="playoff">Playoff</button><button data-v="scrimmage">Scrimmage</button></div>
+ <p class="muted" id="eTeam"></p>
+ <div class="mrow"><button id="eCancel" class="ghost">✖️ Cancel</button><button id="eSave" class="gold">💾 Save</button></div>
+ <button id="eDel" class="trash">🗑️ Delete game</button>
+</div></div>
+
+<!-- Who's playing in this game (👥 on the game screen) -->
+<div id="whog" class="modal" hidden><div class="sheet">
+ <h2>👥 Who's playing</h2>
+ <p class="muted">Tap a player to take them off this game's bench (🚫), tap again to bring them back. Players on the court can't be taken off.</p>
+ <div id="whoList" class="wholist"></div>
+ <div class="mrow"><button id="whoDone" class="gold">✅ Done</button></div>
+</div></div>
+
+<div id="balls" hidden><div class="ball"><b>+1</b></div><div class="ball"><b>+3</b></div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+// The page's own version (YYYY.M.D.N), set by deploy.sh together with VERSION in sw.js.
+const APP_V="2026.12.14.20";
+// Three stats only. Games tracked before this version used more types: they still count here.
+const STATS=[["pts","PTS","Points"],["rebound","RB","Rebounds"],["assist","AST","Assists"],["steal","STL","Steals"]];
+const KIND={pts:"pts",rebound:"rebound",oreb:"rebound",assist:"assist",steal:"steal"};
+const KEY="dbostats.v1", GKEY=id=>"dbostats.game."+id;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const TYPE_LABEL={regular:"Regular Season",playoff:"Playoff",scrimmage:"Scrimmage"};
+const buzz=ms=>{try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}};
+
+let S=load(), G=null, toastT=0;
+function load(){let s;try{s=Object.assign({games:[]},JSON.parse(localStorage.getItem(KEY)||"{}"))}catch(e){s={games:[]}}
+ // before teams there was one roster: it becomes the Varsity team
+ if(!Array.isArray(s.teams)){s.teams=[{id:uid(),name:"Varsity",roster:Array.isArray(s.roster)?s.roster:[]}];delete s.roster;localStorage.setItem(KEY,JSON.stringify(s))}
+ return s}
+const teamOf=id=>S.teams.find(t=>t.id===id)||null;
+function saveS(){localStorage.setItem(KEY,JSON.stringify(S))}
+function loadG(id){try{return JSON.parse(localStorage.getItem(GKEY(id)))}catch(e){return null}}
+function saveG(){if(G){G.updated=Date.now();localStorage.setItem(GKEY(G.id),JSON.stringify(G))}}
+function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("on"),1400)}
+function show(id){document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id===id));
+ if(id==="home")renderHome();if(id==="teams")renderTeams();if(id==="live"){addNewPlayers();sel=[];picked=[];renderLive();wake()}if(id==="gstats")renderGameStats()}
+document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>show(b.dataset.go));
+
+// players are listed by jersey number everywhere (0 before 00, then 1, 2, ...)
+const sortRoster=r=>[...r].sort((a,b)=>(+a.n-+b.n)||a.n.localeCompare(b.n));
+const label=p=>p.name||"#"+p.n;
+function short(p,roster){if(!p.name)return "#"+p.n;const [f,...rest]=p.name.trim().split(/\s+/);
+ const dup=roster.some(o=>o!==p&&o.name&&o.name.trim().split(/\s+/)[0].toLowerCase()===f.toLowerCase());
+ return dup&&rest.length?f+" "+rest[rest.length-1][0]+".":f}
+// Who's on the court: each sub changes it ("in"/"out"); older games also set it at period starts.
+function onCourt(g=G){let on=[];
+ for(const e of g.events){if(e.type==="periodStart"&&e.on)on=[...e.on];
+  else if(e.type==="sub"){on=on.filter(n=>!(e.out||[]).includes(n));for(const n of e.in||[])if(!on.includes(n))on.push(n)}}
+ return on}
+function counts(g){const c={};for(const e of g.events){const k=KIND[e.type];if(k&&e.n){c[e.n]??={pts:0,rebound:0,assist:0,steal:0};c[e.n][k]+=k==="pts"?(+e.pts||0):1}}return c}
+const nStats=g=>g.events.filter(e=>KIND[e.type]).length;
+// games tracked before the one-screen version (v1) are locked: Stats only, no editing
+const locked=g=>(g.v||1)<2;
+
+// ----- Games -----
+function renderHome(){
+ const list=S.games.map(loadG).filter(Boolean).sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created);
+ $("games").innerHTML=list.length?list.map(g=>{const st=nStats(g);
+  const pts=g.events.reduce((t,e)=>t+(e.type==="pts"?(+e.pts||0):0),0);
+  return `<div class="card game" data-g="${esc(g.id)}"><h3>🏀 ${esc(g.date)} · ${g.site==="away"?"at":"vs"} ${esc(g.opp||"Opponent")}</h3>
+  <div class="meta"><span class="muted">${esc(g.level)}${g.type&&g.type!=="regular"?" · "+esc(TYPE_LABEL[g.type]||g.type):""} · ${st} stat${st===1?"":"s"}${locked(g)?" · 🔒 old format":""}</span>${pts?`<span class="pts">${pts} pts</span>`:""}</div></div>`}).join("")
+  :`<p class="muted">No games yet.${S.teams.some(t=>t.roster.length)?"":" Set up a team's roster under <b>Teams</b> first."}</p>`;
+}
+// tap a game card: open it (an old locked game opens its total stats); tap and hold: edit it
+let cardT=0,cardHeld=false;
+function openGame(id){G=loadG(id);if(!G)return;if(locked(G)){gsFrom="home";show("gstats")}else show("live")}
+$("games").addEventListener("pointerdown",e=>{const c=e.target.closest("[data-g]");cardHeld=false;clearTimeout(cardT);if(!c)return;
+ cardT=setTimeout(()=>{cardHeld=true;buzz([30,40,30]);openEdit(c.dataset.g)},550)});
+for(const ev of ["pointerup","pointercancel","pointerleave"])$("games").addEventListener(ev,()=>clearTimeout(cardT));
+$("games").addEventListener("pointermove",e=>{if(Math.abs(e.movementY||0)>6)clearTimeout(cardT)});
+$("games").addEventListener("contextmenu",e=>{if(e.target.closest("[data-g]"))e.preventDefault()});
+$("games").onclick=e=>{const c=e.target.closest("[data-g]");if(!c)return;if(cardHeld){cardHeld=false;return}openGame(c.dataset.g)};
+// ----- Edit a game -----
+let EG=null;
+const segSet=(id,v)=>$(id).querySelectorAll("button").forEach(x=>x.classList.toggle("on",x.dataset.v===v));
+const segGet=id=>$(id).querySelector(".on")?.dataset.v;
+for(const id of ["eSite","eType"])$(id).onclick=e=>{const b=e.target.closest("button");if(b)segSet(id,b.dataset.v)};
+function openEdit(id){EG=loadG(id);if(!EG)return;$("eDate").value=EG.date;$("eOpp").value=EG.opp;segSet("eSite",EG.site||"home");segSet("eType",EG.type||"regular");
+ $("eTeam").textContent="👥 Team: "+(EG.level||"")+" (the roster stays as it was when the game started)";$("editg").hidden=false}
+function closeEdit(){$("editg").hidden=true;EG=null}
+$("eCancel").onclick=closeEdit;
+$("editg").onclick=e=>{if(e.target.id==="editg")closeEdit()};
+$("eSave").onclick=()=>{const opp=$("eOpp").value.trim();if(!opp){$("eOpp").focus();toast("Who are we playing?");return}
+ Object.assign(EG,{date:$("eDate").value||EG.date,opp,site:segGet("eSite"),type:segGet("eType"),updated:Date.now()});
+ localStorage.setItem(GKEY(EG.id),JSON.stringify(EG));closeEdit();toast("💾 Saved");renderHome()};
+$("eDel").onclick=()=>{if(!confirm(`🗑️ Delete ${EG.date} ${EG.site==="away"?"at":"vs"} ${EG.opp} and all its stats? This can't be undone.`))return;
+ localStorage.removeItem(GKEY(EG.id));S.games=S.games.filter(x=>x!==EG.id);saveS();closeEdit();toast("🗑️ Deleted");renderHome()};
+// ----- Backup and Import: every team, roster and game in one JSON file -----
+$("backupBtn").onclick=async()=>{
+ const games=S.games.map(loadG).filter(Boolean),d=new Date(),day=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+ const data={app:"dbo-stats",kind:"backup",v:1,appVersion:APP_V,exported:d.toISOString(),settings:S,games};
+ const name=`dbo-stats-backup-${day}.json`,blob=new Blob([JSON.stringify(data,null,1)],{type:"application/json"}),file=new File([blob],name,{type:"application/json"});
+ try{if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:name});toast("💾 Backup ready");return}}catch(e){if(e.name==="AbortError")return}
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast("💾 Backup saved")};
+$("importBtn").onclick=()=>$("importFile").click();
+$("importFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+ let d;try{d=JSON.parse(await f.text())}catch(_){alert("That file isn't a DBO Live Stats backup.");return}
+ const okId=x=>typeof x==="string"&&/^[A-Za-z0-9_-]{1,40}$/.test(x),okRoster=r=>Array.isArray(r)&&r.every(p=>p&&typeof p.n==="string"&&p.n.length<=4&&(p.name==null||typeof p.name==="string"));
+ const valid=d?.app==="dbo-stats"&&d.kind==="backup"&&d.settings&&Array.isArray(d.settings.teams)&&Array.isArray(d.games)
+  &&d.settings.teams.every(t=>t&&okId(t.id)&&typeof t.name==="string"&&okRoster(t.roster))
+  &&d.games.every(g=>g&&okId(g.id)&&(g.teamId==null||okId(g.teamId))&&typeof g.date==="string"&&typeof g.opp==="string"&&Array.isArray(g.events)&&(g.roster==null||okRoster(g.roster))&&(g.starters==null||Array.isArray(g.starters)));
+ if(!valid){alert("That file isn't a DBO Live Stats backup.");return}
+ const nT=(d.settings.teams||[]).length,nG=d.games.length;
+ if(!confirm(`📥 Replace ALL data on this phone with this backup (${nT} team${nT===1?"":"s"}, ${nG} game${nG===1?"":"s"}, from ${String(d.exported||"").slice(0,10)})? What's on this phone now will be gone.`))return;
+ for(const k of Object.keys(localStorage))if(k===KEY||k.startsWith("dbostats.game."))localStorage.removeItem(k);
+ // keep only the fields the app uses
+ const cleanRoster=r=>r.map(p=>({n:p.n,name:String(p.name||""),...(typeof p.id==="string"?{id:p.id}:{})}));
+ const set={teams:d.settings.teams.map(t=>({id:t.id,name:t.name,roster:cleanRoster(t.roster)})),lastTeam:okId(d.settings.lastTeam)?d.settings.lastTeam:undefined,games:d.games.map(g=>g.id)};
+ for(const g of d.games)if(g?.id)localStorage.setItem(GKEY(g.id),JSON.stringify(g));
+ localStorage.setItem(KEY,JSON.stringify(set));S=load();toast("📥 Restored");renderHome()};
+$("newBtn").onclick=()=>{const d=new Date();$("gDate").value=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);$("gTeam").innerHTML=S.teams.map(t=>`<option value="${esc(t.id)}"${t.id===S.lastTeam?" selected":""}>${esc(t.name)} (${t.roster.length})</option>`).join("");$("gOpp").value="";$("gType").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x.dataset.v==="regular"));show("newg");setTimeout(()=>$("gOpp").focus(),50)};
+$("gSite").onclick=e=>{const b=e.target.closest("button");if(!b)return;$("gSite").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b))};
+$("gType").onclick=e=>{const b=e.target.closest("button");if(!b)return;$("gType").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b))};
+$("createBtn").onclick=()=>{
+ const opp=$("gOpp").value.trim();if(!opp){$("gOpp").focus();toast("Who are we playing?");return}
+ const team=teamOf($("gTeam").value);
+ G={app:"dbo-stats",v:2,id:uid(),date:$("gDate").value,opp,site:$("gSite").querySelector(".on").dataset.v,type:$("gType").querySelector(".on").dataset.v,teamId:$("gTeam").value,level:team?.name||"Varsity",
+  created:Date.now(),roster:(team?.roster||[]).map(r=>({...r})),events:[]};S.lastTeam=G.teamId;
+ S.games.push(G.id);saveS();saveG();show("live")};
+
+// ----- Teams and rosters -----
+// A game keeps its own copy of the roster; players added to the team later join it when the game is opened.
+// Opening a game brings its roster in line with the team's: new players added, names and numbers updated.
+// A player taken off the team stays in the game only if they have stats in it, are on the court, or are a starter.
+function addNewPlayers(){const t=G&&teamOf(G.teamId);if(!t||locked(G))return;G.roster??=[];
+ const used=new Set([...G.events.flatMap(e=>[e.n,...(e.in||[]),...(e.out||[])]).filter(Boolean),...(G.starters||[])]);
+ const next=t.roster.map(r=>({n:r.n,name:r.name||"",...(r.id?{id:r.id}:{})}));
+ for(const p of G.roster)if(!next.some(x=>x.n===p.n)&&used.has(p.n))next.push(p);
+ const key=r=>JSON.stringify(sortRoster(r).map(p=>[p.n,p.name||""]));
+ if(G.out)G.out=G.out.filter(n=>next.some(p=>p.n===n));
+ if(key(next)!==key(G.roster)){G.roster=next;saveG();toast(`👥 Roster updated from ${t.name}`)}}
+let curTeam=null;
+function renderTeams(){
+ $("teamList").innerHTML=S.teams.map(t=>`<div class="card"><h3>👥 ${esc(t.name)}</h3><div class="muted">🏀 ${t.roster.length} player${t.roster.length===1?"":"s"}</div>
+  <div class="row"><button data-team="${esc(t.id)}">✏️ Edit roster</button></div></div>`).join("")||`<p class="muted">No teams yet. Add one below.</p>`;
+ $("teamList").querySelectorAll("[data-team]").forEach(b=>b.onclick=()=>openRoster(b.dataset.team))}
+function openRoster(id){curTeam=teamOf(id);if(!curTeam)return;$("rosterTitle").textContent=curTeam.name;
+ $("rosterText").value=sortRoster(curTeam.roster).map(r=>(r.n+" "+(r.name||"")).trim()).join("\n");show("roster")}
+$("rosterBtn").onclick=()=>show("teams");
+$("tAdd").onclick=()=>{const name=$("tNew").value.trim();if(!name){$("tNew").focus();return}
+ if(S.teams.some(t=>t.name.toLowerCase()===name.toLowerCase())){toast(name+" already exists");return}
+ const t={id:uid(),name,roster:[]};S.teams.push(t);saveS();$("tNew").value="";openRoster(t.id)};
+$("teamRename").onclick=()=>{const name=(prompt("Team name",curTeam.name)||"").trim();if(!name||name===curTeam.name)return;
+ if(S.teams.some(t=>t!==curTeam&&t.name.toLowerCase()===name.toLowerCase())){toast(name+" already exists");return}
+ curTeam.name=name;saveS();$("rosterTitle").textContent=name};
+$("teamDel").onclick=()=>{if(!confirm(`Delete ${curTeam.name} and its roster? Games already tracked keep their own copy of the roster.`))return;
+ S.teams=S.teams.filter(t=>t!==curTeam);saveS();curTeam=null;show("teams")};
+$("rosterSave").onclick=()=>{
+ const old=Object.fromEntries(curTeam.roster.map(r=>[r.n,r])),seen=new Set(),out=[];
+ for(const line of $("rosterText").value.split("\n")){const m=line.trim().match(/^#?(\d{1,2})\b\s*(.*)$/);
+  if(!m||seen.has(m[1]))continue;seen.add(m[1]);out.push({n:m[1],name:m[2].trim(),id:old[m[1]]?.id||""})}
+ curTeam.roster=out;saveS();toast(`${curTeam.name}: ${out.length} players saved`);show("teams")};
+$("rosterImport").onclick=()=>$("rosterFile").click();
+$("rosterFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+ try{const d=JSON.parse(await f.text());const ps=(Array.isArray(d)?d:d.players||[]).filter(p=>p&&String(p.jersey||"").trim()&&
+   (p.teams||[p.team]).some(x=>String(x||"").toLowerCase()===curTeam.name.toLowerCase()));
+  if(!ps.length)throw 0;
+  curTeam.roster=sortRoster(ps.map(p=>({n:String(p.jersey).trim(),name:String(p.first||"").trim(),id:String(p.id||"")})));saveS();
+  $("rosterText").value=curTeam.roster.map(r=>(r.n+" "+r.name).trim()).join("\n");toast(`${curTeam.roster.length} ${curTeam.name} players imported`)}
+ catch(err){toast(`That file has no ${curTeam.name} players with jersey numbers`)}};
+
+// ----- The game screen -----
+// Subs: tap one or more players on the court, then the same number of bench players. Who replaces whom isn't kept.
+let sel=[],picked=[];
+function renderLive(){
+ $("liveOpp").textContent=(G.site==="away"?"at ":"vs ")+G.opp;
+ $("liveScore").textContent=G.events.reduce((t,e)=>t+(e.type==="pts"?(+e.pts||0):0),0);
+ const on=onCourt(),c=counts(G),roster=G.roster||[];
+ const court=sortRoster(roster.filter(p=>on.includes(p.n))),bench=sortRoster(roster.filter(p=>!on.includes(p.n)&&!isOut(p.n)));
+ const subbing=sel.length>0;
+ $("cancelSel").hidden=!subbing;$("undoBtn").hidden=subbing;$("whoBtn").hidden=subbing;
+ $("bench").innerHTML=bench.map(p=>`<button class="bn${picked.includes(p.n)?" picked":subbing?" hot":""}${isStarter(p.n)?" starter":""}" data-in="${esc(p.n)}"><b>${esc(short(p,roster))}</b><small>#${esc(p.n)}</small></button>`).join("")||`<span class="muted" style="padding:6px">No one on the bench</span>`;
+ const cnt=(n,k)=>c[n]?.[k]||0;
+ let html=court.map(p=>`<div class="pl">
+   <button class="who${sel.includes(p.n)?" sel":""}${isStarter(p.n)?" starter":""}" data-sel="${esc(p.n)}"><small>#${esc(p.n)}</small><b>${esc(short(p,roster))}</b></button>
+   <div class="pair"><button class="st ast" data-st="assist" data-n="${esc(p.n)}"><span>AST</span><i>${cnt(p.n,"assist")}</i></button><button class="st stl" data-st="steal" data-n="${esc(p.n)}"><span>STL</span><i>${cnt(p.n,"steal")}</i></button><button class="st pts" data-pts data-n="${esc(p.n)}"><span>PTS</span><i>${cnt(p.n,"pts")}</i></button></div>
+   <button class="st reb" data-st="rebound" data-n="${esc(p.n)}"><span>RB</span><i>${cnt(p.n,"rebound")}</i></button></div>`).join("");
+ for(let i=court.length;i<5;i++)html+=`<div class="pl empty">Tap a bench player to put them on the court</div>`;
+ $("court").innerHTML=html;
+}
+let holdT=0,held=false;
+// Who's playing: players marked out (G.out) are hidden from this game's bench; tap again to bring them back
+const isOut=n=>(G?.out||[]).includes(n);
+function renderWho(){const on=onCourt(),r=G.roster||[];
+ $("whoList").innerHTML=sortRoster(r).map(p=>{const c=on.includes(p.n),o=isOut(p.n);
+  return `<button data-who="${esc(p.n)}" class="${o?"out":""}${c?" oncourt":""}"><b>${o?"🚫 ":c?"🏀 ":""}${esc(short(p,r))}</b><small>#${esc(p.n)}${c?" · on court":o?" · not playing":""}</small></button>`}).join("")}
+$("whoBtn").onclick=()=>{renderWho();$("whog").hidden=false};
+$("whoList").onclick=e=>{const b=e.target.closest("[data-who]");if(!b)return;const n=b.dataset.who;
+ if(onCourt().includes(n)){toast("Sub them out first");return}
+ G.out??=[];G.out=isOut(n)?G.out.filter(x=>x!==n):[...G.out,n];saveG();buzz(15);renderWho()};
+const closeWho=()=>{$("whog").hidden=true;renderLive()};
+$("whoDone").onclick=closeWho;$("whog").onclick=e=>{if(e.target.id==="whog")closeWho()};
+// Starters: tap and hold a player (court or bench) to mark or unmark them. Doesn't move anyone or touch Undo.
+const isStarter=n=>(G?.starters||[]).includes(n);
+function holdStarter(e){const w=e.target.closest("[data-sel],[data-in]");if(!w)return false;const n=w.dataset.sel||w.dataset.in;
+ holdT=setTimeout(()=>{held=true;G.starters??=[];const on=!isStarter(n);G.starters=on?[...G.starters,n]:G.starters.filter(x=>x!==n);saveG();buzz([30,40,30]);
+  toast((on?"Starter: ":"Not a starter: ")+short((G.roster||[]).find(p=>p.n===n)||{n},G.roster||[]));renderLive()},550);return true}
+$("bench").addEventListener("pointerdown",e=>{held=false;clearTimeout(holdT);holdStarter(e)});
+for(const ev of ["pointerup","pointercancel","pointerleave"])$("bench").addEventListener(ev,()=>clearTimeout(holdT));
+for(const el of ["court","bench"])$(el).addEventListener("contextmenu",e=>{if(e.target.closest("[data-sel],[data-in]"))e.preventDefault()});
+// RB, AST, STL: tap = +1 (counted a moment later); double tap = take one off that player's count (never below zero)
+$("court").addEventListener("pointerdown",e=>{held=false;clearTimeout(holdT);if(!e.target.closest("[data-st]"))holdStarter(e)});
+let stTap=null;
+const stName=n=>short((G.roster||[]).find(p=>p.n===n)||{n},G.roster||[]);
+function addStat(k,n){G.events.push({id:uid(),t:Date.now(),type:k,n});saveG();buzz(20);renderLive()}
+function takeBackStat(k,n){let i=G.events.length-1;while(i>=0&&!(KIND[G.events[i].type]===k&&G.events[i].n===n))i--;
+ if(i<0){buzz(10);toast("Already 0");return}G.events.splice(i,1);saveG();buzz([30,40,30]);
+ toast("−1 "+STATS.find(x=>x[0]===k)[1]+" "+stName(n));renderLive()}
+function statTap(k,n){if(stTap&&stTap.k===k&&stTap.n===n){clearTimeout(stTap.timer);stTap=null;takeBackStat(k,n);return}
+ if(stTap){clearTimeout(stTap.timer);addStat(stTap.k,stTap.n)}
+ stTap={k,n,timer:setTimeout(()=>{stTap=null;addStat(k,n)},280)}}
+for(const ev of ["pointerup","pointercancel","pointerleave"])$("court").addEventListener(ev,()=>clearTimeout(holdT));
+$("court").addEventListener("contextmenu",e=>{if(e.target.closest("[data-st]"))e.preventDefault()});
+$("court").onclick=e=>{
+ const s=e.target.closest("[data-st]");
+ if(s){if(sel.length){toast("Finish the sub first, or Cancel");return}statTap(s.dataset.st,s.dataset.n);return}
+ const w=e.target.closest("[data-sel]");if(!w)return;if(held){held=false;return}const n=w.dataset.sel;buzz(10);
+ if(!sel.includes(n)&&sel.length>=(G.roster||[]).filter(p=>!isOut(p.n)).length-onCourt().length){toast("Not enough players on the bench");return}
+ sel=sel.includes(n)?sel.filter(x=>x!==n):[...sel,n];picked=picked.slice(0,sel.length);renderLive()};
+$("bench").onclick=e=>{const b=e.target.closest("[data-in]");if(!b)return;if(held){held=false;return}const n=b.dataset.in;buzz(10);
+ if(!sel.length){ // nobody picked to come out: fill an open spot on the court
+  if(onCourt().length>=5){toast("Tap who's coming out first");return}
+  G.events.push({id:uid(),t:Date.now(),type:"sub",in:[n],out:[]});saveG();renderLive();return}
+ picked=picked.includes(n)?picked.filter(x=>x!==n):[...picked,n];
+ if(picked.length===sel.length){G.events.push({id:uid(),t:Date.now(),type:"sub",in:picked,out:sel});saveG();buzz(30);sel=[];picked=[]}
+ renderLive()};
+$("cancelSel").onclick=()=>{sel=[];picked=[];renderLive()};
+// Undo takes back the last stat only; subs stay (fix a wrong sub by subbing again)
+// PTS: tap = +2. Double tap = take back that player's last points (never below 0).
+// Tap and hold (or start to swipe): two basketballs appear, +1 above and +3 below; swipe into one and let go.
+let ptsD=null,ptsTap=null;
+const ptsName=n=>short((G.roster||[]).find(p=>p.n===n)||{n},G.roster||[]);
+function addPts(n,v){G.events.push({id:uid(),t:Date.now(),type:"pts",n,pts:v});saveG();buzz(20);toast("+"+v+" "+ptsName(n));renderLive()}
+function takeBackPts(n){let i=G.events.length-1;while(i>=0&&!(G.events[i].type==="pts"&&G.events[i].n===n))i--;
+ if(i<0){toast("Already 0");return}const [x]=G.events.splice(i,1);saveG();buzz([30,40,30]);toast("−"+x.pts+" PTS "+ptsName(n));renderLive()}
+function ballsShow(d){const o=$("balls"),R=Math.min(70,innerWidth*0.2),gap=R*2+24;
+ const x=Math.max(R+6,Math.min(innerWidth-R-6,d.x)),up=Math.max(R+6,d.y-gap),dn=Math.min(innerHeight-R-6,d.y+gap);
+ o.style.setProperty("--R",R+"px");o.children[0].style.cssText=`left:${x}px;top:${up}px`;o.children[1].style.cssText=`left:${x}px;top:${dn}px`;
+ d.up=up;d.dn=dn;d.open=true;o.hidden=false;buzz(15)}
+function ballsPick(d,y){const v=y<=d.y-(d.y-d.up)/2?1:y>=d.y+(d.dn-d.y)/2?3:0;
+ if(v!==d.v){d.v=v;if(v)buzz(10);$("balls").children[0].classList.toggle("on",v===1);$("balls").children[1].classList.toggle("on",v===3)}}
+function ballsHide(){const o=$("balls");o.hidden=true;for(const b of o.children)b.classList.remove("on")}
+$("court").addEventListener("pointerdown",e=>{const b=e.target.closest("[data-pts]");if(!b)return;
+ if(sel.length){toast("Finish the sub first, or Cancel");return}
+ ptsD={n:b.dataset.n,x:e.clientX,y:e.clientY,v:0,open:false};try{b.setPointerCapture(e.pointerId)}catch(_){}
+ ptsD.timer=setTimeout(()=>{if(ptsD&&!ptsD.open)ballsShow(ptsD)},260)});
+$("court").addEventListener("pointermove",e=>{if(!ptsD)return;
+ if(!ptsD.open&&Math.abs(e.clientY-ptsD.y)>14)ballsShow(ptsD);if(ptsD.open)ballsPick(ptsD,e.clientY)});
+function ptsEnd(e,cancel){if(!ptsD)return;const d=ptsD;ptsD=null;clearTimeout(d.timer);
+ if(d.open){ballsHide();if(!cancel&&d.v)addPts(d.n,d.v);else if(!cancel)toast("No points added");return}
+ if(cancel)return;
+ // a quick tap: wait a moment to see if a second tap follows
+ if(ptsTap&&ptsTap.n===d.n){clearTimeout(ptsTap.timer);ptsTap=null;takeBackPts(d.n);return}
+ if(ptsTap){clearTimeout(ptsTap.timer);addPts(ptsTap.n,2)}
+ const n=d.n;ptsTap={n,timer:setTimeout(()=>{ptsTap=null;addPts(n,2)},280)}}
+$("court").addEventListener("pointerup",e=>ptsEnd(e,false));
+$("court").addEventListener("pointercancel",e=>ptsEnd(e,true));
+$("undoBtn").onclick=()=>{let i=G.events.length-1;while(i>=0&&!KIND[G.events[i].type])i--;
+ if(i<0){toast("No stats to undo");return}const [e]=G.events.splice(i,1);saveG();buzz(15);
+ const p=(G.roster||[]).find(p=>p.n===e.n)||{n:e.n};
+ toast("Undid "+(e.type==="pts"?e.pts+" ":"")+(STATS.find(s=>s[0]===KIND[e.type])?.[1]||e.type)+" "+short(p,G.roster||[]));renderLive()};
+
+// ----- One game's stats: green leader, gold second -----
+function renderGameStats(){
+ $("gsTitle").textContent="Total stats";
+ const score=G.events.reduce((t,e)=>t+(e.type==="pts"?(+e.pts||0):0),0);
+ const head=`<div class="bhead"><h2>${G.site==="away"?"at":"vs"} ${esc(G.opp)}</h2><span class="bscore">${score}</span></div><div class="sub">${esc(G.date)} · ${esc(G.level)}${G.type&&G.type!=="regular"?" · "+esc(TYPE_LABEL[G.type]||G.type):""}</div>`;
+ const c=counts(G),roster=G.roster||[];
+ const rows=Object.keys(c).map(n=>({p:roster.find(r=>r.n===n)||{n,name:""},...c[n]}));
+ const byNum=sortRoster(rows.map(r=>({...r.p,_r:r}))).map(x=>x._r);
+ const sorted=[...byNum.filter(r=>isStarter(r.p.n)),...byNum.filter(r=>!isStarter(r.p.n))];
+ const lastStarter=sorted.filter(r=>isStarter(r.p.n)).length-1;
+ const rank={};for(const [k] of STATS){const vals=[...new Set(rows.map(r=>r[k]))].filter(v=>v>0).sort((a,b)=>b-a);rank[k]=vals.slice(0,2)}
+ const cell=(r,k)=>{const first=r[k]&&r[k]===rank[k][0];return `<td class="${!r[k]?"z":first?"first":r[k]===rank[k][1]?"second":""}">${r[k]}${first?"<sup>★</sup>":'<sup class="nostar">★</sup>'}</td>`};
+ const tot=k=>rows.reduce((s,r)=>s+r[k],0);
+ $("gsCard").innerHTML=head+(rows.length?`<table><thead><tr><th>Player</th>${STATS.map(s=>`<th>${s[1]}<sup class="nostar">★</sup></th>`).join("")}</tr></thead><tbody>`+
+  sorted.map((r,i)=>`<tr${i===lastStarter&&i<sorted.length-1?' class="lastst"':""}><td>${esc(label(r.p))} <span class="muted">#${esc(r.p.n)}</span></td>${STATS.map(s=>cell(r,s[0])).join("")}</tr>`).join("")+
+  `<tr class="tot"><td>Team</td>${STATS.map(s=>`<td>${tot(s[0])}<sup class="nostar">★</sup></td>`).join("")}</tr></tbody></table>`:`<p class="muted">No stats in this game yet.</p>`);
+}
+// Total stats opens from the game screen (back returns there) or, for a locked old game, from the games list
+let gsFrom="live";
+$("totBtn").onclick=()=>{if(sel.length){toast("Finish the sub first, or Cancel");return}gsFrom="live";show("gstats")};
+$("gsBack").onclick=()=>show(gsFrom);
+$("gsCopy").onclick=async()=>{
+ const c=counts(G),roster=G.roster||[],nm=n=>label(roster.find(p=>p.n===n)||{n});
+ const lines=[`${G.site==="away"?"at":"vs"} ${G.opp} · ${G.date} · ${G.events.reduce((t,e)=>t+(e.type==="pts"?(+e.pts||0):0),0)} pts`];
+ for(const [k,,long] of STATS){const list=Object.keys(c).filter(n=>c[n][k]).sort((a,b)=>c[b][k]-c[a][k]||nm(a).localeCompare(nm(b)));
+  if(list.length)lines.push(`${long}: `+list.map(n=>`${nm(n)} ${c[n][k]}`).join(", "))}
+ const text=lines.join("\n");
+ try{await navigator.clipboard.writeText(text);toast("Copied")}catch(e){prompt("Copy this:",text)}};
+
+// ----- fit screens to the visible window (above the phone's gesture/nav bar) -----
+function fitH(){document.documentElement.style.setProperty("--appH",Math.round(window.visualViewport?.height||innerHeight)+"px")}
+fitH();addEventListener("resize",fitH);window.visualViewport?.addEventListener("resize",fitH);
+// ----- keep the screen on during a game; ask the phone to keep our data -----
+let lock=null;
+async function wake(){try{if("wakeLock" in navigator&&!lock){lock=await navigator.wakeLock.request("screen");lock.addEventListener("release",()=>lock=null)}}catch(e){}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&$("live").classList.contains("on"))wake()});
+if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});
+
+// ----- install + offline -----
+let deferred=null;
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferred=e;$("installBtn").hidden=false});
+$("installBtn").onclick=async()=>{if(!deferred)return;deferred.prompt();await deferred.userChoice;deferred=null;$("installBtn").hidden=true};
+if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))
+ navigator.serviceWorker.register("sw.js").then(r=>r.update()).catch(()=>{});
+// A new version takes over as soon as it's downloaded. Reload right away on the games list;
+// during a game, wait until you're back on the games list.
+let needReload=false;
+navigator.serviceWorker?.addEventListener("controllerchange",()=>{if($("home").classList.contains("on"))location.reload();else{needReload=true;toast("App update ready: it loads when you go back to Games")}});
+const _show=show;show=id=>{if(id==="home"&&needReload){location.reload();return}_show(id)};
+$("ver").textContent="App version "+APP_V;$("verH").textContent=APP_V;
+
+renderHome();
+</script>
+</body>
+</html>
